@@ -1,4 +1,6 @@
 #!/usr/bin/python3
+# Copyright (C) 2026 lluis-ridao
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Ventana de «Volcar tarjeta SD». La copia la hace volcar-sd.py, que está en esta misma carpeta."""
 import fcntl, importlib.util, os, subprocess, sys, threading, time
 from datetime import datetime

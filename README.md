@@ -51,3 +51,8 @@ Para tener un icono, cambia las dos rutas de `volcar-sd.desktop` y cópialo a `~
 | `SD_BASE` | Dónde se guardan las copias | `~/Tarjetas-SD` |
 | `SD_FOTOS` | Dónde se ordenan las fotos (mismo disco que `SD_BASE`) | `Fotos-ordenadas`, junto a `SD_BASE` |
 | `SD_GUI` | `0` para usar `volcar-sd.py` sin avisos en ventanas | `1` |
+
+## Licencia
+
+Copyright (C) 2026 lluis-ridao. [GPL v3](LICENSE) o posterior: puedes usarlo, cambiarlo y compartirlo, pero si distribuyes
+una versión modificada tienes que hacerlo con esta misma licencia y ofrecer su código. Se ofrece sin ninguna garantía.

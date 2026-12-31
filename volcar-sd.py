@@ -1,4 +1,6 @@
 #!/usr/bin/python3
+# Copyright (C) 2026 lluis-ridao
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Vuelca cada tarjeta SD a su propia carpeta y comprueba la copia.
 Nunca escribe en la tarjeta ni borra nada de ella. Si se corta, al repetirlo sigue donde estaba.
 Uso normal: sin argumentos (icono del escritorio). Prueba: volcar-sd.py /carpeta"""
