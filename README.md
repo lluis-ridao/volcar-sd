@@ -2,6 +2,13 @@
 
 Programa para Linux (GNOME) que copia tarjetas de cámara a un disco, comprueba la copia y ordena las fotos por año, mes y día.
 
+<p align="center">
+  <img src="imagenes/ventana.png" width="380" alt="Ventana con una tarjeta detectada y el botón Copiar">
+  <img src="imagenes/copiando.png" width="380" alt="La misma ventana durante una copia, con la barra de progreso">
+</p>
+
+<p align="center"><em>Capturas con datos de ejemplo.</em></p>
+
 - **Nunca escribe en la tarjeta ni borra nada de ella.**
 - Copia la tarjeta entera a una carpeta propia y numerada.
 - Comprueba cada archivo releyéndolo del disco (SHA-256).
