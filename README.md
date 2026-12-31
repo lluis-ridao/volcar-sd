@@ -1,0 +1,53 @@
+# Volcar tarjeta SD
+
+Programa para Linux (GNOME) que copia tarjetas de cámara a un disco, comprueba la copia y ordena las fotos por año, mes y día.
+
+- **Nunca escribe en la tarjeta ni borra nada de ella.**
+- Copia la tarjeta entera a una carpeta propia y numerada.
+- Comprueba cada archivo releyéndolo del disco (SHA-256).
+- Si se corta, al repetir sigue donde estaba.
+- Ordena por la fecha que grabó la cámara o, si falta, por la del archivo.
+- Si dos fotos distintas del mismo día se llaman igual, conserva las dos.
+
+## Cómo quedan las carpetas
+
+```
+Tarjetas-SD/SD-01_2026-01-31_128GB/contenido/DCIM/...   copia tal cual de la tarjeta
+Fotos-ordenadas/2026/2026-01/2026-01-31/...             las mismas fotos, por fecha
+```
+
+Las fotos ordenadas son enlaces duros: no ocupan espacio extra. Es el mismo archivo en los dos sitios, así que
+modificarlo en uno lo cambia en el otro, y para liberar espacio hay que borrarlo de ambos.
+
+## Requisitos
+
+En Ubuntu o Debian:
+
+```bash
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 libimage-exiftool-perl zenity
+```
+
+GTK 4.12 o posterior. El disco de destino debe admitir enlaces duros (ext4, por ejemplo; no exFAT) y siempre se dejan 200 GB libres
+(`RESERVA`, en `volcar-sd.py`).
+
+## Uso
+
+La carpeta de destino tiene que existir:
+
+```bash
+mkdir -p /ruta/al/disco/Tarjetas-SD
+```
+
+```bash
+SD_BASE=/ruta/al/disco/Tarjetas-SD python3 ventana.py
+```
+
+Para tener un icono, cambia las dos rutas de `volcar-sd.desktop` y cópialo a `~/.local/share/applications/`.
+
+`volcar-sd.py` también funciona sin la ventana principal, y con una carpeta como argumento copia esa carpeta.
+
+| Variable | Qué es | Por defecto |
+|---|---|---|
+| `SD_BASE` | Dónde se guardan las copias | `~/Tarjetas-SD` |
+| `SD_FOTOS` | Dónde se ordenan las fotos (mismo disco que `SD_BASE`) | `Fotos-ordenadas`, junto a `SD_BASE` |
+| `SD_GUI` | `0` para usar `volcar-sd.py` sin avisos en ventanas | `1` |

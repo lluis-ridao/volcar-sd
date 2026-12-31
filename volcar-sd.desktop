@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Volcar tarjeta SD
+Comment=Copia la tarjeta, la comprueba y ordena las fotos por fecha. No borra nada.
+Exec=env SD_BASE=/ruta/al/disco/Tarjetas-SD /usr/bin/python3 /ruta/a/volcar-sd/ventana.py
+Icon=media-flash-sd
+Terminal=false
+Categories=Utility;
