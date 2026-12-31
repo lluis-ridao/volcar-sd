@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 # Copyright (C) 2026 lluis-ridao
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Vuelca cada tarjeta SD a su propia carpeta y comprueba la copia.
+"""Copia cada foto de la tarjeta SD a su carpeta de año, mes y día, y comprueba la copia.
 Nunca escribe en la tarjeta ni borra nada de ella. Si se corta, al repetirlo sigue donde estaba.
 Uso normal: sin argumentos (icono del escritorio). Prueba: volcar-sd.py /carpeta"""
 import fcntl, hashlib, json, os, re, subprocess, sys, threading, time
@@ -127,7 +127,7 @@ def carpeta_para(uuid, ficheros, tam):
             return f"{BASE}/{n}"
     gb = f"_{round(tam / 1e9)}GB" if tam else ""
     d = f"{BASE}/SD-{max(numeros) + 1:02d}_{datetime.now():%Y-%m-%d}{gb}"
-    os.makedirs(d + "/contenido")
+    os.makedirs(d)
     return d
 
 
@@ -143,17 +143,24 @@ def copia(o, d, avanza):
     h = hashlib.sha256()
     os.makedirs(os.path.dirname(d), exist_ok=True)
     s = os.stat(o)
-    with open(o, "rb") as fo, open(d + ".parcial", "wb") as fd:
-        while b := fo.read(BLOQUE):
-            fd.write(b)
-            h.update(b)
-            avanza(len(b))
-        fd.flush()
-        os.fsync(fd.fileno())
-        if fd.tell() != s.st_size:
-            raise OSError(5, "se ha leído incompleto")
-    os.utime(d + ".parcial", ns=(s.st_atime_ns, s.st_mtime_ns))
-    os.replace(d + ".parcial", d)
+    try:
+        with open(o, "rb") as fo, open(d + ".parcial", "wb") as fd:
+            while b := fo.read(BLOQUE):
+                fd.write(b)
+                h.update(b)
+                avanza(len(b))
+            fd.flush()
+            os.fsync(fd.fileno())
+            if fd.tell() != s.st_size:
+                raise OSError(5, "se ha leído incompleto")
+        os.utime(d + ".parcial", ns=(s.st_atime_ns, s.st_mtime_ns))
+        os.replace(d + ".parcial", d)
+    except BaseException:
+        try:
+            os.unlink(d + ".parcial")
+        except OSError:
+            pass
+        raise
     return h.hexdigest()
 
 
@@ -171,45 +178,131 @@ MEDIOS = {".raf", ".nef", ".cr3", ".cr2", ".arw", ".dng", ".orf", ".rw2", ".jpg"
           ".tif", ".tiff", ".png", ".mov", ".mp4", ".avi", ".mts", ".m4v"}
 
 
-def ordena(destino, ficheros):
-    """Fotos-ordenadas/AÑO/AÑO-MES/AÑO-MES-DÍA según la fecha de la foto. Son enlaces: no ocupan espacio."""
-    cont, sd = destino + "/contenido", os.path.basename(destino).split("_")[0]
+def es_medio(f):
+    return os.path.splitext(f)[1].lower() in MEDIOS
+
+
+def fechas_de(raiz, ficheros, avanza):
+    """El día de cada foto: el que grabó la cámara o, si falta, el del archivo."""
     fechas = {f: datetime.fromtimestamp(m).strftime("%Y-%m-%d") for f, _, m in ficheros}
-    medios = [f for f in fechas if os.path.splitext(f)[1].lower() in MEDIOS]
-    p = subprocess.run(["exiftool", "-fast2", "-json", "-d", "%Y-%m-%d", "-DateTimeOriginal", "-CreateDate",
-                        "-charset", "filename=utf8", "-@", "-"], input="\n".join(f"{cont}/{f}" for f in medios),
-                       capture_output=True, text=True)
-    for d in json.loads(p.stdout or "[]"):
-        for c in ("DateTimeOriginal", "CreateDate"):
-            v = str(d.get(c, ""))
-            if re.fullmatch(r"(19[89]|20)\d+-\d\d-\d\d", v) and v[5:7] != "00" and v[8:] != "00":
-                fechas[os.path.relpath(d["SourceFile"], cont)] = v
-                break
-    aux = {}
-    for f in fechas:                       # ediciones que acompañan a una foto (foto.NEF.rrdata, foto.NEF.xmp)
-        if f not in medios:
-            aux.setdefault(os.path.splitext(f)[0], []).append(f)
-    for f in sorted(medios):
-        dia = fechas[f]
-        carpeta = f"{FOTOS}/{dia[:4]}/{dia[:7]}/{dia}"
-        os.makedirs(carpeta, exist_ok=True)
-        base, ext = os.path.splitext(os.path.basename(f))
-        n = 0
-        while True:                        # dos fotos distintas con el mismo nombre: se conservan las dos
-            nombre = base + ("" if n == 0 else f"_{sd}" if n == 1 else f"_{sd}_{n}") + ext
-            try:
-                os.link(f"{cont}/{f}", f"{carpeta}/{nombre}")
-                break
-            except FileExistsError:
-                if os.path.samefile(f"{cont}/{f}", f"{carpeta}/{nombre}"):
+    nombres = list(fechas)
+    for i in range(0, len(nombres), 50):
+        avanza(i, len(nombres))
+        try:
+            p = subprocess.run(["exiftool", "-fast2", "-json", "-d", "%Y-%m-%d", "-DateTimeOriginal", "-CreateDate",
+                                "-charset", "filename=utf8", "-@", "-"], capture_output=True, text=True, timeout=80,
+                               input="\n".join(f"{raiz}/{f}" for f in nombres[i:i + 50]))
+        except FileNotFoundError:
+            raise Corte("Falta el programa exiftool, que lee la fecha de las fotos.")
+        except subprocess.TimeoutExpired:
+            raise Corte("El lector no responde.")
+        for d in json.loads(p.stdout or "[]"):
+            for c in ("DateTimeOriginal", "CreateDate"):
+                v = str(d.get(c, ""))
+                if re.fullmatch(r"(19[89]|20)\d+-\d\d-\d\d", v) and v[5:7] != "00" and v[8:] != "00":
+                    fechas[os.path.relpath(d["SourceFile"], raiz)] = v
                     break
-                n += 1
-        for a in aux.get(f, []):
-            try:
-                os.link(f"{cont}/{a}", f"{carpeta}/{nombre}{os.path.splitext(a)[1]}")
-            except FileExistsError:
-                pass
-    return len(medios)
+    return fechas
+
+
+class Registro:
+    """Lo que se sabe de una tarjeta: huella de cada archivo, dónde está y si ya se ha comprobado."""
+
+    def __init__(self, destino):
+        self.destino, self.sd = destino, os.path.basename(destino).split("_")[0]
+        self.huellas, self.donde, self.bien = {}, {}, set()
+        for l in self._lineas("huellas.sha256"):
+            if len(l) > 67:
+                self.huellas[json.loads(l[66:])] = l[:64]
+        for l in self._lineas("donde.txt"):
+            f, d = json.loads(l)
+            self.donde[f] = d
+        for l in self._lineas("comprobadas.txt"):
+            self.bien.add(json.loads(l))
+
+    def _lineas(self, n):
+        try:
+            with open(f"{self.destino}/{n}") as f:
+                return [l for l in f if l.endswith("\n")]
+        except FileNotFoundError:
+            return []
+
+    def _apunta(self, n, texto):
+        with open(f"{self.destino}/{n}", "a") as f:
+            f.write(texto + "\n")
+
+    def pon_huella(self, f, h):
+        self.huellas[f] = h
+        self.bien.discard(f)
+        self._apunta("huellas.sha256", f"{h}  {json.dumps(f, ensure_ascii=False)}")
+
+    def pon_bien(self, f):
+        self.bien.add(f)
+        self._apunta("comprobadas.txt", json.dumps(f, ensure_ascii=False))
+
+    def pon_donde(self, f, d):
+        self.donde[f] = d
+        self._apunta("donde.txt", json.dumps([f, d], ensure_ascii=False))
+
+    def sitio(self, f, dia, mismo=None):
+        """Elige dónde guardar f. Nunca un nombre ocupado por otro archivo (salvo que sea `mismo`)."""
+        if es_medio(f):
+            carpeta, nombre = f"{FOTOS}/{dia[:4]}/{dia[:7]}/{dia}", os.path.basename(f)
+        else:
+            foto = self.donde.get(os.path.splitext(f)[0])     # foto.NEF.rrdata va al lado de foto.NEF
+            if foto:
+                carpeta, nombre = os.path.dirname(foto), os.path.basename(foto) + os.path.splitext(f)[1]
+            else:
+                carpeta, nombre = os.path.split(f"{self.destino}/otros/{f}")
+        base, ext = os.path.splitext(nombre)
+        cogidos, n = {d for x, d in self.donde.items() if x != f}, 0
+        while True:
+            d = f"{carpeta}/{base}" + ("" if n == 0 else f"_{self.sd}" if n == 1 else f"_{self.sd}_{n}") + ext
+            if d not in cogidos and (not os.path.lexists(d) or mismo and os.path.samefile(mismo, d)):
+                self.pon_donde(f, d)
+                return d
+            n += 1
+
+
+def convierte(destino, avanza):
+    """Volcados de la versión anterior: deja cada foto solo en su carpeta por fecha, sin copia en «contenido»."""
+    cont = destino + "/contenido"
+    if not os.path.isdir(cont):
+        return
+    reg = Registro(destino)
+    try:
+        with open(destino + "/tarjeta.json") as f:
+            ficheros = [tuple(x) for x in json.load(f)["ficheros"]]
+        completa = lee(destino + "/ESTADO.txt").startswith("COMPLETA")
+    except (OSError, ValueError):
+        return
+    hay = []
+    for f, t, m in ficheros:
+        try:
+            s = os.stat(f"{cont}/{f}")
+        except OSError:
+            continue
+        if f in reg.huellas and s.st_size == t and int(s.st_mtime) == m:
+            hay.append((f, t, m))
+    hay.sort(key=lambda x: not es_medio(x[0]))
+    fechas = fechas_de(cont, [x for x in hay if es_medio(x[0])], avanza)
+    for f, _, _ in hay:
+        d = reg.sitio(f, fechas.get(f), f"{cont}/{f}")
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        if os.path.lexists(d):             # es el mismo archivo con dos nombres: sobra el de «contenido»
+            os.unlink(f"{cont}/{f}")
+        else:
+            os.rename(f"{cont}/{f}", d)
+        if completa:
+            reg.pon_bien(f)
+    for raiz, _, nombres in os.walk(cont, topdown=False):
+        for n in nombres:
+            if n.endswith(".parcial"):
+                os.unlink(f"{raiz}/{n}")
+        try:
+            os.rmdir(raiz)
+        except OSError:
+            pass
 
 
 def vuelca(dev, origen, tam):
@@ -227,35 +320,35 @@ def vuelca(dev, origen, tam):
             return aviso("warning", "Esta tarjeta está vacía. No he copiado nada.")
         destino = carpeta_para(uuid_de(dev), ficheros, tam)
         nombre = os.path.basename(destino)
-        cont = destino + "/contenido"
+        convierte(destino, lambda i, n: barra.pon(0, f"{nombre}: ordenando lo ya copiado, {i} de {n}"))
+        reg = Registro(destino)
         total = sum(t for _, t, _ in ficheros)
-        huellas = {}
-        reg = destino + "/huellas.sha256"
-        if os.path.exists(reg):
-            for l in open(reg):
-                if l.endswith("\n") and len(l) > 67:
-                    huellas[json.loads(l[66:])] = l[:64]
         try:
             with open(destino + "/tarjeta.json") as f:
                 previos = {tuple(x) for x in json.load(f)["ficheros"]}
         except (OSError, ValueError):
             previos = set()
-        libre = os.statvfs(BASE)
+        os.makedirs(FOTOS, exist_ok=True)
+        libre = os.statvfs(FOTOS)
         libre = libre.f_bavail * libre.f_frsize
         pendientes = []
         for f, t, m in ficheros:
             try:
-                s = os.stat(f"{cont}/{f}")
-                if f in huellas and s.st_size == t and int(s.st_mtime) == m:
+                s = os.stat(reg.donde[f])
+                if f in reg.bien:          # ya comprobada; si la has editado, no se toca
                     continue
-            except OSError:
+                if s.st_size == t and int(s.st_mtime) == m:
+                    if f in reg.huellas:
+                        continue
+                else:                      # ahí hay otra cosa: se copiará con otro nombre
+                    del reg.donde[f]
+            except (KeyError, OSError):
                 pass
             pendientes.append((f, t, m))
         falta = sum(t for _, t, _ in pendientes)
         if falta + RESERVA > libre:
             barra.cierra()
-            if not previos and not os.listdir(cont):   # carpeta recién creada y vacía
-                os.rmdir(cont)
+            if not os.listdir(destino):    # carpeta recién creada y vacía
                 os.rmdir(destino)
             return aviso("error", f"No cabe: faltan {falta/1e9:.0f} GB y en el disco quedan {libre/1e9:.0f} GB. "
                                   "No he copiado nada.")
@@ -263,6 +356,9 @@ def vuelca(dev, origen, tam):
             {"uuid": uuid_de(dev), "ficheros": sorted(previos | set(ficheros))}, ensure_ascii=False))
         guarda(destino + "/ESTADO.txt", "SIN TERMINAR. Vuelve a poner la tarjeta y repite.\n")
 
+        pendientes.sort(key=lambda x: not es_medio(x[0]))     # primero las fotos: lo demás va a su lado
+        fechas = fechas_de(origen, [x for x in pendientes if es_medio(x[0]) and x[0] not in reg.donde],
+                           lambda i, n: barra.pon(0, f"{nombre}: mirando la fecha de las fotos, {i} de {n}"))
         hecho, t0 = 0, time.monotonic()
 
         def avanza_copia(n):
@@ -273,44 +369,45 @@ def vuelca(dev, origen, tam):
             barra.pon(85 * hecho / max(falta, 1), f"{nombre}: copiando {hecho/1e9:.1f} de {falta/1e9:.1f} GB, "
                                                   f"quedan unos {queda + 1:.0f} min")
 
-        with open(reg, "a") as r:
-            for f, t, m in pendientes:
-                antes = hecho
-                try:
-                    huellas[f] = copia(f"{origen}/{f}", f"{cont}/{f}", avanza_copia)
-                    r.write(f"{huellas[f]}  {json.dumps(f, ensure_ascii=False)}\n")
-                    r.flush()
-                except OSError as e:
-                    hecho = antes + t
-                    if (dev and not os.path.exists(dev)) or not os.path.ismount(origen) and dev or not os.path.isdir(origen):
-                        raise Corte("El lector se ha desconectado.")
-                    if e.errno == 28:
-                        raise Corte("El disco se ha llenado.")
-                    errores.append(f"{f}: {e.strerror}")
-            os.fsync(r.fileno())
+        for f, t, m in pendientes:
+            antes = hecho
+            try:
+                d = reg.donde.get(f) or reg.sitio(f, fechas.get(f))
+                reg.pon_huella(f, copia(f"{origen}/{f}", d, avanza_copia))
+            except OSError as e:
+                hecho = antes + t
+                if (dev and not os.path.exists(dev)) or not os.path.ismount(origen) and dev or not os.path.isdir(origen):
+                    raise Corte("El lector se ha desconectado.")
+                if e.errno == 28:
+                    raise Corte("El disco se ha llenado.")
+                errores.append(f"{f}: {e.strerror}")
 
         # Segunda lectura: lo guardado en el disco contra lo leído de la tarjeta
-        visto = 0
+        visto, mirar = 0, sum(t for f, t, _ in ficheros if f not in reg.bien)
 
         def avanza_comp(n):
             nonlocal visto
             visto += n
-            barra.pon(85 + 14 * visto / max(total, 1), f"{nombre}: comprobando {visto/1e9:.1f} de {total/1e9:.1f} GB")
+            barra.pon(85 + 14 * visto / max(mirar, 1), f"{nombre}: comprobando {visto/1e9:.1f} de {mirar/1e9:.1f} GB")
 
         bien = 0
         for f, t, m in ficheros:
-            if f not in huellas:
+            if f in reg.bien:
+                bien += 1
+                continue
+            if f not in reg.huellas or f not in reg.donde:
                 continue
             try:
-                igual = huella_disco(f"{cont}/{f}", avanza_comp) == huellas[f]
+                igual = huella_disco(reg.donde[f], avanza_comp) == reg.huellas[f]
             except OSError as e:
                 igual = False
             if igual:
                 bien += 1
+                reg.pon_bien(f)
             else:
                 errores.append(f"{f}: la copia no coincide")
                 try:                       # apartada, para que al repetir se copie otra vez
-                    os.replace(f"{cont}/{f}", f"{cont}/{f}.mal")
+                    os.replace(reg.donde[f], reg.donde[f] + ".mal")
                 except OSError:
                     pass
     except Corte as e:
@@ -324,12 +421,6 @@ def vuelca(dev, origen, tam):
                               "Aparta esta tarjeta y no la borres. La lista está en ESTADO.txt.")
     guarda(destino + "/ESTADO.txt", f"COMPLETA Y COMPROBADA {datetime.now():%Y-%m-%d %H:%M}: "
                                     f"{bien} archivos, {total/1e9:.1f} GB\n")
-    barra = Barra(f"{nombre}: ordenando las fotos por mes y día…")
-    try:
-        orden = f"{ordena(destino, ficheros)} fotos y vídeos ordenados por mes y día en Fotos-ordenadas."
-    except Exception as e:
-        orden = f"Pero no he podido ordenarlas por fecha ({e}). La copia está bien."
-    barra.cierra()
     suelta = True
     if dev:
         try:
@@ -337,7 +428,7 @@ def vuelca(dev, origen, tam):
                                     capture_output=True, timeout=60).returncode == 0
         except subprocess.TimeoutExpired:
             suelta = False
-    aviso("info", f"{nombre}: copiada y comprobada. {bien} archivos, {total/1e9:.1f} GB.\n{orden}\n\n"
+    aviso("info", f"{nombre}: copiada y comprobada. {bien} archivos, {total/1e9:.1f} GB.\nLas fotos están en Fotos-ordenadas, por año, mes y día.\n\n"
                   + ("Ya puedes sacar la tarjeta. " if suelta else "Expúlsala desde Archivos antes de sacarla. ")
                   + f"Márcala con el número {nombre[3:].split('_')[0]} y NO la borres todavía.")
 

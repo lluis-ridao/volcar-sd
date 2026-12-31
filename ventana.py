@@ -171,7 +171,7 @@ class Ventana(Adw.ApplicationWindow):
                                   else e.capitalize())
                 fila.add_prefix(Gtk.Image(icon_name="emblem-ok-symbolic" if bien else "dialog-warning-symbolic"))
                 fila.set_activatable(True)
-                fila.connect("activated", lambda _, n=n: self.abre(f"{v.BASE}/{n}"))
+                fila.connect("activated", lambda *_: self.abre(v.FOTOS))
             self.l_hechas.append(fila)
 
     # --- la copia ---
@@ -180,12 +180,12 @@ class Ventana(Adw.ApplicationWindow):
         self.b_cancelar.set_sensitive(False)
         self.p_texto.set_text("Cancelando…")
 
-    def progreso(self, pct, texto, se_puede=True):
+    def progreso(self, pct, texto):
         if not self.cancelar:
             self.p_barra.set_fraction(min(pct, 100) / 100)
             self.p_barra.set_text(f"{int(pct)} %")
             self.p_texto.set_text(texto)
-            self.b_cancelar.set_sensitive(se_puede)
+            self.b_cancelar.set_sensitive(True)
 
     def copia(self, *_):
         elegidas = [f["t"] for f in self.filas.values() if f["marca"].get_active()]
@@ -205,8 +205,7 @@ class Ventana(Adw.ApplicationWindow):
         class Barra:
             def __init__(self, texto):
                 yo.latido, self.t = time.monotonic(), 0
-                orden = "ordenando" in texto
-                GLib.idle_add(yo.progreso, 99 if orden else 0, texto, not orden)
+                GLib.idle_add(yo.progreso, 0, texto)
 
             def pon(self, pct, texto):
                 yo.latido = time.monotonic()

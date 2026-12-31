@@ -10,7 +10,7 @@ Programa para Linux (GNOME) que copia tarjetas de cámara a un disco, comprueba 
 <p align="center"><em>Capturas con datos de ejemplo.</em></p>
 
 - **Nunca escribe en la tarjeta ni borra nada de ella.**
-- Copia la tarjeta entera a una carpeta propia y numerada.
+- Copia cada foto directamente a su carpeta de año, mes y día. Un solo archivo, sin enlaces ni duplicados.
 - Comprueba cada archivo releyéndolo del disco (SHA-256).
 - Si se corta, al repetir sigue donde estaba.
 - Ordena por la fecha que grabó la cámara o, si falta, por la del archivo.
@@ -19,12 +19,13 @@ Programa para Linux (GNOME) que copia tarjetas de cámara a un disco, comprueba 
 ## Cómo quedan las carpetas
 
 ```
-Tarjetas-SD/SD-01_2026-01-31_128GB/contenido/DCIM/...   copia tal cual de la tarjeta
-Fotos-ordenadas/2026/2026-01/2026-01-31/...             las mismas fotos, por fecha
+Fotos-ordenadas/2026/2026-01/2026-01-31/DSCF0001.RAF    las fotos y los vídeos
+Tarjetas-SD/SD-01_2026-01-31_128GB/                     el registro de cada tarjeta
+Tarjetas-SD/SD-01_2026-01-31_128GB/otros/               lo que no son fotos ni vídeos
 ```
 
-Las fotos ordenadas son enlaces duros: no ocupan espacio extra. Es el mismo archivo en los dos sitios, así que
-modificarlo en uno lo cambia en el otro, y para liberar espacio hay que borrarlo de ambos.
+El registro guarda qué había en la tarjeta, dónde está cada archivo y su huella; sirve para seguir donde estaba.
+Si vuelves a copiar una tarjeta, las fotos que hayas editado no se tocan, pero las que hayas borrado o movido se copian otra vez.
 
 ## Requisitos
 
@@ -34,7 +35,7 @@ En Ubuntu o Debian:
 sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 libimage-exiftool-perl zenity
 ```
 
-GTK 4.12 o posterior. El disco de destino debe admitir enlaces duros (ext4, por ejemplo; no exFAT) y siempre se dejan 200 GB libres
+GTK 4.12 o posterior. En el disco de destino siempre se dejan 200 GB libres
 (`RESERVA`, en `volcar-sd.py`).
 
 ## Uso
@@ -55,8 +56,8 @@ Para tener un icono, cambia las dos rutas de `volcar-sd.desktop` y cópialo a `~
 
 | Variable | Qué es | Por defecto |
 |---|---|---|
-| `SD_BASE` | Dónde se guardan las copias | `~/Tarjetas-SD` |
-| `SD_FOTOS` | Dónde se ordenan las fotos (mismo disco que `SD_BASE`) | `Fotos-ordenadas`, junto a `SD_BASE` |
+| `SD_BASE` | Dónde se guarda el registro de cada tarjeta | `~/Tarjetas-SD` |
+| `SD_FOTOS` | Dónde se guardan las fotos | `Fotos-ordenadas`, junto a `SD_BASE` |
 | `SD_GUI` | `0` para usar `volcar-sd.py` sin avisos en ventanas | `1` |
 
 ## Licencia
