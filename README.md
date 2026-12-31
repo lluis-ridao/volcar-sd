@@ -27,6 +27,14 @@ Tarjetas-SD/SD-01_2026-01-31_128GB/otros/               lo que no son fotos ni v
 El registro guarda qué había en la tarjeta, dónde está cada archivo y su huella; sirve para seguir donde estaba.
 Si vuelves a copiar una tarjeta, las fotos que hayas editado no se tocan, pero las que hayas borrado o movido se copian otra vez.
 
+Una carpeta por mes, con una por día dentro:
+
+![Carpetas por mes dentro de 2026](imagenes/meses.png)
+
+Y en cada día, sus fotos:
+
+![Fotos RAF de un mismo día](imagenes/fotos.png)
+
 ## Requisitos
 
 En Ubuntu o Debian:
@@ -35,12 +43,20 @@ En Ubuntu o Debian:
 sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 libimage-exiftool-perl zenity
 ```
 
-GTK 4.12 o posterior. En el disco de destino siempre se dejan 200 GB libres
-(`RESERVA`, en `volcar-sd.py`).
+GTK 4.12 o posterior. En el disco de destino siempre queda espacio libre: el 2 % del disco,
+con un máximo de 200 GB (`RESERVA`, en `volcar-sd.py`).
+
+## Elegir la carpeta
+
+En la ventana, **Cambiar…** elige dónde se guardan las fotos. Queda guardado para las próximas veces en
+`~/.config/volcar-sd/config.json`. Cada carpeta lleva su propio registro de tarjetas, en la subcarpeta oculta `.tarjetas-sd`,
+y su propia numeración. Las fotos ya copiadas no se mueven al cambiar de carpeta.
+
+Si defines `SD_BASE`, al abrir manda esa variable y no la carpeta guardada.
 
 ## Uso
 
-La carpeta de destino tiene que existir:
+Para empezar con una carpeta concreta sin usar el botón, créala e indícala con `SD_BASE`:
 
 ```bash
 mkdir -p /ruta/al/disco/Tarjetas-SD

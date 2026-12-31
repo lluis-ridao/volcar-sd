@@ -65,13 +65,18 @@ class Ventana(Adw.ApplicationWindow):
         self.r_texto = Gtk.Label(wrap=True, xalign=0, selectable=True, visible=False)
         caja.append(self.r_texto)
 
-        g = Adw.PreferencesGroup(title="Disco de destino")
+        g = Adw.PreferencesGroup(title="Dónde se guardan")
+        self.f_carpeta = Adw.ActionRow(title="Carpeta de las fotos", use_markup=False)
+        abrir = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text="Abrir la carpeta", valign=Gtk.Align.CENTER)
+        abrir.add_css_class("flat")
+        abrir.connect("clicked", lambda *_: self.abre(v.FOTOS))
+        self.b_cambiar = Gtk.Button(label="Cambiar…", valign=Gtk.Align.CENTER)
+        self.b_cambiar.connect("clicked", self.pide_carpeta)
+        self.f_carpeta.add_suffix(abrir)
+        self.f_carpeta.add_suffix(self.b_cambiar)
+        g.add(self.f_carpeta)
         self.f_disco = Adw.ActionRow(title="Espacio libre")
         g.add(self.f_disco)
-        fila = Adw.ActionRow(title="Fotos por año, mes y día", activatable=True)
-        fila.add_suffix(Gtk.Image(icon_name="folder-open-symbolic"))
-        fila.connect("activated", lambda *_: self.abre(v.FOTOS))
-        g.add(fila)
         caja.append(g)
 
         self.g_hechas = Adw.PreferencesGroup(title="Tarjetas copiadas")
@@ -96,6 +101,34 @@ class Ventana(Adw.ApplicationWindow):
         else:
             self.avisos.add_toast(Adw.Toast(title="Esa carpeta todavía no existe"))
 
+    def pide_carpeta(self, *_):
+        d = Gtk.FileDialog(title="Elige dónde guardar las fotos", accept_label="Usar esta carpeta")
+        if os.path.isdir(v.FOTOS):
+            d.set_initial_folder(Gio.File.new_for_path(v.FOTOS))
+        d.select_folder(self, None, self.carpeta_elegida)
+
+    def carpeta_elegida(self, d, res):
+        try:
+            ruta = d.select_folder_finish(res).get_path()
+        except GLib.Error:                     # ha cerrado sin elegir
+            return
+        self.usa(ruta)
+
+    def usa(self, ruta):
+        if self.copiando:
+            return
+        try:
+            if not ruta:
+                raise ValueError("Esa carpeta no está en un disco de este ordenador.")
+            v.elige_carpeta(ruta)
+        except ValueError as e:
+            self.avisos.add_toast(Adw.Toast(title=str(e), use_markup=False, timeout=8))
+            return
+        self.hechas = None
+        self.r_texto.set_visible(False)
+        self.refresca()
+        self.avisos.add_toast(Adw.Toast(title="Carpeta guardada para las próximas veces"))
+
     def cierra(self, *_):
         if self.copiando:
             self.avisos.add_toast(Adw.Toast(title="Se está copiando. Pulsa Cancelar antes de cerrar."))
@@ -115,11 +148,12 @@ class Ventana(Adw.ApplicationWindow):
                 self.nueva(p, t)
         self.vacia.set_visible(not self.filas)
         disco = os.path.isdir(v.BASE)
+        self.f_carpeta.set_subtitle(v.FOTOS)
         if disco:
             s = os.statvfs(v.BASE)
             self.f_disco.set_subtitle(f"{s.f_bavail * s.f_frsize / 1e12:.1f} TB de {s.f_blocks * s.f_frsize / 1e12:.1f} TB")
         else:
-            self.f_disco.set_subtitle("No encuentro el disco. Comprueba que está encendido.")
+            self.f_disco.set_subtitle("No encuentro la carpeta. Comprueba que el disco está encendido o elige otra.")
         self.pinta_hechas(disco)
         self.pon_boton()
         return True
@@ -194,6 +228,7 @@ class Ventana(Adw.ApplicationWindow):
         self.copiando, self.cancelar, self.latido, self.mensajes = True, False, time.monotonic(), []
         self.b_copiar.set_visible(False)
         self.g_tarjetas.set_sensitive(False)
+        self.b_cambiar.set_sensitive(False)
         self.r_texto.set_visible(False)
         self.p_caja.set_visible(True)
         self.progreso(0, "Empezando…")
@@ -247,6 +282,7 @@ class Ventana(Adw.ApplicationWindow):
         self.p_caja.set_visible(False)
         self.b_copiar.set_visible(True)
         self.g_tarjetas.set_sensitive(True)
+        self.b_cambiar.set_sensitive(True)
         self.hechas = None
         self.refresca()
         self.r_texto.set_text("\n\n".join(("✅ " if t == "info" else "⚠️ ") + x for t, x in self.mensajes))

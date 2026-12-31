@@ -9,14 +9,54 @@ from datetime import datetime
 
 BASE = os.environ.get("SD_BASE", os.path.expanduser("~/Tarjetas-SD"))
 FOTOS = os.environ.get("SD_FOTOS", os.path.dirname(BASE) + "/Fotos-ordenadas")
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "volcar-sd", "config.json")
+DE_FABRICA = (BASE, FOTOS)
 GUI = os.environ.get("SD_GUI", "1") == "1"
 TITULO = "Volcar tarjeta SD"
 BLOQUE = 4 << 20
-RESERVA = 200 * 10**9          # espacio que siempre se deja libre
+RESERVA = 200 * 10**9          # espacio que siempre se deja libre (como mucho, el 2 % del disco)
 
 
 class Corte(Exception):
     """El lector ha desaparecido o se ha cancelado."""
+
+
+def usa_carpeta(carpeta):
+    """Las fotos van a `carpeta`; el registro de las tarjetas, a una subcarpeta oculta suya."""
+    global BASE, FOTOS
+    if carpeta == DE_FABRICA[1]:
+        BASE, FOTOS = DE_FABRICA
+    else:
+        BASE, FOTOS = os.path.join(carpeta, ".tarjetas-sd"), carpeta
+
+
+def elige_carpeta(carpeta):
+    """Cambia de carpeta y lo recuerda para las próximas veces. Lanza ValueError si no sirve."""
+    carpeta = os.path.abspath(carpeta)
+    for _, punto, _ in tarjetas():
+        if carpeta == punto or carpeta.startswith(punto + "/"):
+            raise ValueError("Esa carpeta está en una tarjeta o en un pendrive. Elige una de un disco.")
+    if not os.path.isdir(carpeta) or not os.access(carpeta, os.W_OK | os.X_OK):
+        raise ValueError("En esa carpeta no puedo escribir. Elige otra.")
+    antes = BASE, FOTOS
+    usa_carpeta(carpeta)
+    try:
+        os.makedirs(BASE, exist_ok=True)
+        os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+        guarda(CONFIG, json.dumps({"carpeta": carpeta}, ensure_ascii=False) + "\n")
+    except OSError as e:
+        globals().update(BASE=antes[0], FOTOS=antes[1])
+        raise ValueError(f"No puedo usar esa carpeta: {e.strerror}.")
+
+
+def carga_config():
+    if "SD_BASE" in os.environ:
+        return
+    try:
+        with open(CONFIG) as f:
+            usa_carpeta(json.load(f)["carpeta"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
 
 
 def aviso(tipo, texto):
@@ -330,6 +370,7 @@ def vuelca(dev, origen, tam):
             previos = set()
         os.makedirs(FOTOS, exist_ok=True)
         libre = os.statvfs(FOTOS)
+        reserva = min(RESERVA, libre.f_blocks * libre.f_frsize // 50)
         libre = libre.f_bavail * libre.f_frsize
         pendientes = []
         for f, t, m in ficheros:
@@ -337,7 +378,7 @@ def vuelca(dev, origen, tam):
                 s = os.stat(reg.donde[f])
                 if f in reg.bien:          # ya comprobada; si la has editado, no se toca
                     continue
-                if s.st_size == t and int(s.st_mtime) == m:
+                if s.st_size == t and abs(s.st_mtime - m) <= 2:     # hay discos que redondean la hora
                     if f in reg.huellas:
                         continue
                 else:                      # ahí hay otra cosa: se copiará con otro nombre
@@ -346,11 +387,12 @@ def vuelca(dev, origen, tam):
                 pass
             pendientes.append((f, t, m))
         falta = sum(t for _, t, _ in pendientes)
-        if falta + RESERVA > libre:
+        if falta + reserva > libre:
             barra.cierra()
             if not os.listdir(destino):    # carpeta recién creada y vacía
                 os.rmdir(destino)
-            return aviso("error", f"No cabe: faltan {falta/1e9:.0f} GB y en el disco quedan {libre/1e9:.0f} GB. "
+            return aviso("error", f"No cabe: hay que copiar {falta/1e9:.1f} GB y en el disco quedan {libre/1e9:.0f} GB, "
+                                  f"de los que {reserva/1e9:.0f} se dejan siempre libres. "
                                   "No he copiado nada.")
         guarda(destino + "/tarjeta.json", json.dumps(
             {"uuid": uuid_de(dev), "ficheros": sorted(previos | set(ficheros))}, ensure_ascii=False))
@@ -428,14 +470,14 @@ def vuelca(dev, origen, tam):
                                     capture_output=True, timeout=60).returncode == 0
         except subprocess.TimeoutExpired:
             suelta = False
-    aviso("info", f"{nombre}: copiada y comprobada. {bien} archivos, {total/1e9:.1f} GB.\nLas fotos están en Fotos-ordenadas, por año, mes y día.\n\n"
+    aviso("info", f"{nombre}: copiada y comprobada. {bien} archivos, {total/1e9:.1f} GB.\nLas fotos están en {FOTOS}, por año, mes y día.\n\n"
                   + ("Ya puedes sacar la tarjeta. " if suelta else "Expúlsala desde Archivos antes de sacarla. ")
                   + f"Márcala con el número {nombre[3:].split('_')[0]} y NO la borres todavía.")
 
 
 def main():
     if not os.path.isdir(BASE):
-        return aviso("error", "No encuentro la carpeta Tarjetas-SD en el disco de destino.")
+        return aviso("error", "No encuentro la carpeta de las fotos. Comprueba que el disco está encendido.")
     cierre = open(BASE + "/.en-uso", "w")
     try:
         fcntl.flock(cierre, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -451,5 +493,6 @@ def main():
         vuelca(*t)
 
 
+carga_config()
 if __name__ == "__main__":
     main()
