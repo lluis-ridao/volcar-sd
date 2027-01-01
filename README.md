@@ -35,9 +35,20 @@ Y en cada día, sus fotos:
 
 ![Fotos RAF de un mismo día](imagenes/fotos.png)
 
-## Requisitos
+## Instalar
 
-En Ubuntu o Debian:
+En Ubuntu 24.04 o posterior y en Debian 13, descarga el `.deb` de la [última versión](https://github.com/lluis-ridao/volcar-sd/releases/latest)
+y ábrelo con el instalador de programas, o instálalo desde la terminal:
+
+```bash
+sudo apt install ./volcar-sd_*_all.deb
+```
+
+Aparece en tus aplicaciones como «Volcar tarjeta SD». La primera vez, pulsa **Cambiar…** para elegir la carpeta de las fotos.
+
+## Requisitos sin el instalador
+
+El `.deb` ya instala lo que hace falta. Si prefieres usar el código directamente, en Ubuntu o Debian:
 
 ```bash
 sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 libimage-exiftool-perl zenity
