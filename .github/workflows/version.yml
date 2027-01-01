@@ -1,0 +1,33 @@
+# Crea el .deb, lo instala, lo prueba y, si todo va bien, lo publica en Releases.
+# Para sacar una versión: Actions > Publicar versión > Run workflow, y escribe el número.
+name: Publicar versión
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Número de versión, por ejemplo 1.0.0"
+        required: true
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar el número
+        run: echo "$VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'
+      - name: Crear el paquete
+        run: sh empaqueta.sh "$VERSION"
+      - name: Instalarlo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y "./volcar-sd_${VERSION}_all.deb" xvfb xauth
+      - name: Probarlo
+        run: sh prueba.sh
+      - name: Publicarlo
+        run: |
+          gh release create "v$VERSION" "volcar-sd_${VERSION}_all.deb" \
+            --target "$GITHUB_SHA" --title "volcar-sd $VERSION" --notes-file NOVEDADES.md
